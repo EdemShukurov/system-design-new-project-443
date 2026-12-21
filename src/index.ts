@@ -36,6 +36,32 @@ const routes: Route[] = [
     run: async ({ request }) =>
       handlers.createTrip(await readJson(request), request.headers['idempotency-key'] as string),
   },
+  {
+    method: 'POST',
+    pattern: /^\/session$/,
+    run: async ({ request }) => handlers.createSession(await readJson(request)),
+  },
+  {
+    method: 'GET',
+    pattern: /^\/session$/,
+    run: ({ request }) => handlers.getSession(request.headers.cookie),
+  },
+  {
+    method: 'DELETE',
+    pattern: /^\/session$/,
+    run: ({ request }) => handlers.deleteSession(request.headers.cookie),
+  },
+  {
+    method: 'POST',
+    pattern: /^\/passengers\/(\d+)\/document$/,
+    run: async ({ match, request }) =>
+      handlers.saveDocument(Number(match[1]), await readJson(request), request.headers.cookie),
+  },
+  {
+    method: 'GET',
+    pattern: /^\/passengers\/(\d+)\/document$/,
+    run: ({ match, request }) => handlers.getDocument(Number(match[1]), request.headers.cookie),
+  },
   { method: 'GET', pattern: /^\/trips\/search$/, run: ({ params }) => handlers.searchTrips(params) },
   {
     method: 'GET',

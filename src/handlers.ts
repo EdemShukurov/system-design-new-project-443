@@ -1,4 +1,7 @@
 import { config } from './config.ts';
+import { randomBytes } from 'node:crypto';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { cached } from './cache.ts';
 import { metrics } from './metrics.ts';
 import { notify } from './notifications.ts';
@@ -7,6 +10,121 @@ import { primary, query, replica, transaction } from './db.ts';
 export type Reply = { status: number; body: unknown; headers?: Record<string, string> };
 
 const state = { draining: false };
+// Учебный пример локального состояния: эти Map и каталог существуют отдельно
+// в каждом процессе приложения. При round-robin следующий запрос может попасть
+// на экземпляр, который их не знает.
+const sessions = new Map<string, { passengerId: number; createdAt: string }>();
+const documentDir = process.env.DOCUMENTS_DIR ?? '/tmp/taxi-documents';
+
+const sessionIdFromCookie = (cookie: string | undefined) => {
+  const item = cookie
+    ?.split(';')
+    .map((part) => part.trim())
+    .find((part) => part.startsWith('taxi_session='));
+  return item?.slice('taxi_session='.length);
+};
+
+const currentSession = (cookie: string | undefined) => {
+  const id = sessionIdFromCookie(cookie);
+  return id === undefined ? undefined : sessions.get(id);
+};
+
+export const createSession = async (body: Record<string, unknown>): Promise<Reply> => {
+  const passengerId = asNumber(body.passengerId);
+  if (passengerId === null || !Number.isInteger(passengerId) || passengerId <= 0) {
+    return badRequest('positive passengerId is required');
+  }
+  const id = randomBytes(24).toString('hex');
+  const session = { passengerId, createdAt: new Date().toISOString() };
+  sessions.set(id, session);
+  return {
+    status: 201,
+    body: session,
+    headers: { 'set-cookie': `taxi_session=${id}; HttpOnly; SameSite=Lax; Path=/` },
+  };
+};
+
+export const getSession = async (cookie: string | undefined): Promise<Reply> => {
+  const session = currentSession(cookie);
+  return session === undefined
+    ? { status: 401, body: { error: 'session not found on this instance' } }
+    : { status: 200, body: session };
+};
+
+export const deleteSession = async (cookie: string | undefined): Promise<Reply> => {
+  const id = sessionIdFromCookie(cookie);
+  if (id !== undefined) sessions.delete(id);
+  return {
+    status: 200,
+    body: { deleted: true },
+    headers: { 'set-cookie': 'taxi_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0' },
+  };
+};
+
+export const saveDocument = async (
+  passengerId: number,
+  body: Record<string, unknown>,
+  cookie: string | undefined,
+): Promise<Reply> => {
+  const session = currentSession(cookie);
+  if (session === undefined) {
+    return { status: 401, body: { error: 'session not found on this instance' } };
+  }
+  if (session.passengerId !== passengerId) {
+    return { status: 403, body: { error: 'document belongs to another passenger' } };
+  }
+  const mime = body.mimeType;
+  const encoded = body.data;
+  if ((mime !== 'image/jpeg' && mime !== 'image/png') || typeof encoded !== 'string') {
+    return badRequest('mimeType (image/jpeg or image/png) and base64 data are required');
+  }
+  const match = encoded.match(/^(?:data:image\/(?:jpeg|png);base64,)?([A-Za-z0-9+/]*={0,2})$/);
+  if (match === null || match[1] === undefined || match[1].length > 7_000_000) {
+    return badRequest('data must be valid base64 and no larger than 5 MB');
+  }
+  const bytes = Buffer.from(match[1], 'base64');
+  if (bytes.length === 0 || bytes.length > 5 * 1024 * 1024) {
+    return badRequest('document must be between 1 byte and 5 MB');
+  }
+  const extension = mime === 'image/png' ? 'png' : 'jpg';
+  const filename = `passenger-${passengerId}.${extension}`;
+  await mkdir(documentDir, { recursive: true });
+  await writeFile(join(documentDir, filename), bytes);
+  return {
+    status: 201,
+    body: { passengerId, mimeType: mime, sizeBytes: bytes.length, storedOn: config.instance },
+  };
+};
+
+export const getDocument = async (
+  passengerId: number,
+  cookie: string | undefined,
+): Promise<Reply> => {
+  const session = currentSession(cookie);
+  if (session === undefined) {
+    return { status: 401, body: { error: 'session not found on this instance' } };
+  }
+  if (session.passengerId !== passengerId) {
+    return { status: 403, body: { error: 'document belongs to another passenger' } };
+  }
+  for (const extension of ['jpg', 'png']) {
+    try {
+      const data = await readFile(join(documentDir, `passenger-${passengerId}.${extension}`));
+      return {
+        status: 200,
+        body: {
+          passengerId,
+          mimeType: extension === 'png' ? 'image/png' : 'image/jpeg',
+          data: data.toString('base64'),
+          readOn: config.instance,
+        },
+      };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
+  }
+  return { status: 404, body: { error: 'document not found on this instance' } };
+};
 
 export const isDraining = () => state.draining;
 

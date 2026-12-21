@@ -15,8 +15,20 @@
     "duration": "30s",
     "warmup": "10s"
   },
+  "peak": {
+    "note": "Профиль из урока. Частоты операций на 20%, 50% и 100% пика; локальный стенд не подтверждает производительность городской системы.",
+    "orderRates": [2, 5, 9],
+    "readRates": [340, 850, 1700],
+    "locationRates": [1500, 3750, 7500],
+    "warmup": "2m",
+    "baselineDuration": "5m",
+    "workloadDuration": "5m",
+    "rampToPeakDuration": "5m",
+    "peakDuration": "15m"
+  },
   "targets": {
-    "historyP95Ms": 0,
+    "historyP95Ms": 300,
+    "tripReadP95Ms": 300,
     "errorRate": 0
   }
 }

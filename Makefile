@@ -1,5 +1,6 @@
 PROFILE ?= mixed
 NAME ?= $(PROFILE)
+PEAK_NAME ?= peak
 
 setup:
 	npm ci
@@ -63,5 +64,9 @@ load:
 	} > reports/$(NAME).md
 	docker compose --profile load run --rm k6 run /load/$(PROFILE).ts --summary-export=/reports/$(NAME).json
 
+# Пиковый профиль из урока: прогрев, 20%, 50% и 100% нагрузки.
+load-peak:
+	$(MAKE) load PROFILE=peak NAME=$(PEAK_NAME)
+
 # Каталог load/ существует, поэтому без .PHONY make считает цель выполненной.
-.PHONY: setup migrate start lint test up down psql seed-large load
+.PHONY: setup migrate start lint test up down psql seed-large load load-peak
