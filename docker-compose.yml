@@ -28,6 +28,7 @@ services:
       PORT: 8080
       DATABASE_URL: postgres://postgres@db:5432/taxi
       INSTANCE: app
+      TARIFF_CACHE_TTL_MS: 30000
     deploy:
       resources:
         limits:
@@ -43,6 +44,7 @@ services:
       PORT: 8080
       DATABASE_URL: postgres://postgres@db:5432/taxi
       INSTANCE: app2
+      TARIFF_CACHE_TTL_MS: 30000
 
   nginx:
     image: nginx:1-alpine
